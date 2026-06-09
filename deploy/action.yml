@@ -1,0 +1,157 @@
+name: Deploy to dployr
+description: Deploy an application to dployr
+
+inputs:
+  token:
+    description: dployr API token with deployments:write scope. Use secrets.DPLOYR_TOKEN.
+    required: true
+
+  # Targeting
+  cluster:
+    description: Target cluster name. Defaults to the active cluster on the token.
+    required: false
+  cli-version:
+    description: dployr CLI version to install. Defaults to latest.
+    required: false
+    default: latest
+
+  # Required deployment fields
+  name:
+    description: Deployment name
+    required: true
+  source:
+    description: "Source type: remote or image"
+    required: true
+  runtime:
+    description: "Runtime: golang, nodejs, python, php, ruby, dotnet, java, static"
+    required: true
+
+  # Source — remote
+  remote:
+    description: Git remote URL (required when source=remote)
+    required: false
+  branch:
+    description: Git branch to deploy (default: repository default branch)
+    required: false
+  commit:
+    description: Specific commit hash to deploy
+    required: false
+
+  # Source — image
+  image:
+    description: Docker image to deploy (required when source=image)
+    required: false
+
+  # Runtime options
+  runtime-version:
+    description: Runtime version (e.g. 20 for Node.js, 3.11 for Python, 1.22 for Go)
+    required: false
+  build-cmd:
+    description: Command to build the application
+    required: false
+  run-cmd:
+    description: Command to start the application
+    required: false
+  port:
+    description: Port the application listens on
+    required: false
+
+  # Service options
+  type:
+    description: "Service type: web, worker, static, or job"
+    required: false
+  description:
+    description: Deployment description
+    required: false
+  domain:
+    description: Custom domain name
+    required: false
+  working-dir:
+    description: Working directory inside the container
+    required: false
+  static-dir:
+    description: Directory to serve as static files (static runtime)
+    required: false
+  health-check:
+    description: HTTP path for health checks (e.g. /health)
+    required: false
+  force-rebuild:
+    description: Force a fresh build even if a cached image exists
+    required: false
+    default: 'false'
+
+  # Environment
+  env-vars:
+    description: |
+      Environment variables, one KEY=VALUE per line.
+      Example:
+        env-vars: |
+          NODE_ENV=production
+          PORT=3000
+    required: false
+  secrets:
+    description: |
+      Secrets (stored encrypted), one KEY=VALUE per line.
+      Example:
+        secrets: |
+          DATABASE_URL=${{ secrets.DATABASE_URL }}
+          API_KEY=${{ secrets.API_KEY }}
+    required: false
+
+  # Post-deploy
+  follow-logs:
+    description: Stream build logs to stdout after queuing the deployment
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Setup dployr CLI
+      uses: dployr-io/dployr-actions/setup@v1
+      with:
+        version: ${{ inputs.cli-version }}
+
+    - name: Deploy
+      shell: bash
+      env:
+        DPLOYR_TOKEN: ${{ inputs.token }}
+      run: |
+        args=(
+          --name    "${{ inputs.name }}"
+          --source  "${{ inputs.source }}"
+          --runtime "${{ inputs.runtime }}"
+        )
+
+        [[ -n "${{ inputs.cluster }}"         ]] && args+=(--cluster          "${{ inputs.cluster }}")
+        [[ -n "${{ inputs.runtime-version }}" ]] && args+=(--runtime-version  "${{ inputs.runtime-version }}")
+        [[ -n "${{ inputs.build-cmd }}"       ]] && args+=(--build-cmd        "${{ inputs.build-cmd }}")
+        [[ -n "${{ inputs.run-cmd }}"         ]] && args+=(--run-cmd          "${{ inputs.run-cmd }}")
+        [[ -n "${{ inputs.port }}"            ]] && args+=(--port             "${{ inputs.port }}")
+        [[ -n "${{ inputs.type }}"            ]] && args+=(--type             "${{ inputs.type }}")
+        [[ -n "${{ inputs.description }}"     ]] && args+=(--description      "${{ inputs.description }}")
+        [[ -n "${{ inputs.domain }}"          ]] && args+=(--domain           "${{ inputs.domain }}")
+        [[ -n "${{ inputs.working-dir }}"     ]] && args+=(--working-dir      "${{ inputs.working-dir }}")
+        [[ -n "${{ inputs.static-dir }}"      ]] && args+=(--static-dir       "${{ inputs.static-dir }}")
+        [[ -n "${{ inputs.health-check }}"    ]] && args+=(--health-check     "${{ inputs.health-check }}")
+        [[ -n "${{ inputs.remote }}"          ]] && args+=(--remote           "${{ inputs.remote }}")
+        [[ -n "${{ inputs.branch }}"          ]] && args+=(--branch           "${{ inputs.branch }}")
+        [[ -n "${{ inputs.commit }}"          ]] && args+=(--commit           "${{ inputs.commit }}")
+        [[ -n "${{ inputs.image }}"           ]] && args+=(--image            "${{ inputs.image }}")
+        [[ "${{ inputs.force-rebuild }}" == "true" ]] && args+=(--force-rebuild)
+
+        while IFS= read -r line; do
+          [[ -z "$line" ]] && continue
+          args+=(--env "$line")
+        done <<< "${{ inputs.env-vars }}"
+
+        while IFS= read -r line; do
+          [[ -z "$line" ]] && continue
+          args+=(--secret "$line")
+        done <<< "${{ inputs.secrets }}"
+
+        dployr deployments create "${args[@]}"
+
+        if [[ "${{ inputs.follow-logs }}" == "true" ]]; then
+          dployr logs "${{ inputs.name }}" --build --follow
+        fi

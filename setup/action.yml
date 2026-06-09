@@ -1,0 +1,18 @@
+name: Setup dployr CLI
+description: Install the dployr CLI on the runner
+
+inputs:
+  version:
+    description: CLI version to install (e.g. v0.6.52). Defaults to latest.
+    required: false
+    default: latest
+
+runs:
+  using: composite
+  steps:
+    - name: Install dployr CLI
+      shell: bash
+      run: |
+        curl -sSL https://raw.githubusercontent.com/dployr-io/dployr/main/install.sh \
+          | bash -s -- --cli-only --version "${{ inputs.version }}"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
